@@ -1,6 +1,21 @@
 import * as XLSX from 'xlsx';
 import Papa from 'papaparse';
-import { RawRow, ProcessedData, DaySummary, ErrorCount, ProcessedRow } from '../types';
+import { RawRow, ProcessedData, DaySummary, ErrorCount, JustificationCount, ProcessedRow } from '../types';
+
+const extractPtoMessage = (row: RawRow): string => {
+  let rawValue = row.pto_message;
+  if (rawValue === undefined) {
+    const ptoKey = Object.keys(row).find(k => k.trim().toLowerCase() === 'pto_message');
+    if (ptoKey) {
+      rawValue = row[ptoKey];
+    }
+  }
+  const trimmed = String(rawValue ?? "").trim();
+  if (!trimmed || trimmed.toLowerCase() === "(vazio)") {
+    return "";
+  }
+  return trimmed;
+};
 
 /**
  * Core logic to transform raw JSON data into the Dashboard structure.
@@ -84,7 +99,7 @@ const analyzeRawData = (jsonData: RawRow[], tripMap: Map<string, {fleetNumber: s
       "analysis_SIMPLE_THREE_VEHICLE_EVENTS": String(row.analysis_SIMPLE_THREE_VEHICLE_EVENTS || ""),
       "analysis_SIMPLE_THREE_VEHICLE_EVENTS_reason": String(row.analysis_SIMPLE_THREE_VEHICLE_EVENTS_reason || ""),
       "justification_cause": String(row.justification_cause || ""),
-      "pto_message": String(row.pto_message || "")
+      "pto_message": extractPtoMessage(row)
     };
   });
 
@@ -128,10 +143,34 @@ const analyzeRawData = (jsonData: RawRow[], tripMap: Map<string, {fleetNumber: s
       .map(([id, tripIds]) => ({ id, count: tripIds.length, tripIds }))
       .sort((a, b) => b.count - a.count);
 
+  // 6. Errors by Justification (pto_message)
+  const justificationMap = new Map<string, string[]>();
+  mainData.forEach(row => {
+      const msg = String(row.pto_message || "").trim();
+      const key = (!msg || msg.toLowerCase() === "(vazio)") ? "" : msg;
+      if (!justificationMap.has(key)) {
+          justificationMap.set(key, []);
+      }
+      justificationMap.get(key)!.push(row["TRIP ID New"]);
+  });
+  const errorsByJustification: JustificationCount[] = Array.from(justificationMap.entries())
+      .map(([message, tripIds]) => ({
+          message,
+          isEmpty: message === "",
+          count: tripIds.length,
+          tripIds
+      }))
+      .sort((a, b) => {
+          if (b.count !== a.count) return b.count - a.count;
+          if (a.isEmpty !== b.isEmpty) return a.isEmpty ? -1 : 1;
+          return a.message.localeCompare(b.message);
+      });
+
   return {
     mainData,
     errorsByCar,
     errorsByDriver,
+    errorsByJustification,
     summaryByDay
   };
 };
@@ -305,7 +344,9 @@ export const downloadExcel = (data: ProcessedData) => {
     // Sheet 1: Main Data (Failures)
     const wsMain = XLSX.utils.json_to_sheet(data.mainData);
     // Attempt to set column widths roughly based on content
-    const wscols = Object.keys(data.mainData[0] || {}).map(() => ({ wch: 20 }));
+    const wscols = Object.keys(data.mainData[0] || {}).map((key) => ({
+        wch: key === 'pto_message' || key === 'analysis_SIMPLE_THREE_VEHICLE_EVENTS_reason' || key === 'justification_cause' ? 35 : 20
+    }));
     wsMain['!cols'] = wscols;
     applyProfessionalFormatting(wsMain);
     XLSX.utils.book_append_sheet(wb, wsMain, "Sheet1");
@@ -324,7 +365,18 @@ export const downloadExcel = (data: ProcessedData) => {
     applyProfessionalFormatting(wsDriver);
     XLSX.utils.book_append_sheet(wb, wsDriver, "Erros por Condutor");
 
-    // Sheet 4: Resumo por Dia
+    // Sheet 4: Justificações (pto_message)
+    const justificationData = (data.errorsByJustification || []).map(d => ({
+        "pto_message": d.isEmpty ? "(Sem justificação)" : d.message,
+        "estado": d.isEmpty ? "Ainda não justificada" : "Justificada",
+        "viagens": d.count
+    }));
+    const wsJustifications = XLSX.utils.json_to_sheet(justificationData);
+    wsJustifications['!cols'] = [{ wch: 45 }, { wch: 22 }, { wch: 12 }];
+    applyProfessionalFormatting(wsJustifications);
+    XLSX.utils.book_append_sheet(wb, wsJustifications, "Justificações");
+
+    // Sheet 5: Resumo por Dia
     const summaryData = data.summaryByDay.map(d => ({
         "operational_date": d.date,
         "pass_count": d.pass,

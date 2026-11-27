@@ -1,11 +1,16 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { ProcessedData, ProcessedRow } from '../types';
 import { 
   XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, 
   LineChart, Line, BarChart, Bar, ReferenceLine
 } from 'recharts';
-import { AlertCircle, CheckCircle, FileText, Download, Bus, User, Calendar, Filter, X, RefreshCw } from 'lucide-react';
+import { AlertCircle, CheckCircle, FileText, Download, Bus, User, Calendar, Filter, X, RefreshCw, MessageSquare, Clock } from 'lucide-react';
 import { downloadExcel } from '../utils/excelProcessor';
+
+const isJustificationEmpty = (msg?: string) => {
+  const trimmed = String(msg || '').trim();
+  return !trimmed || trimmed.toLowerCase() === '(vazio)';
+};
 
 interface DashboardProps {
   data: ProcessedData;
@@ -93,38 +98,107 @@ const CustomTooltip = ({ active, payload, label }: any) => {
 };
 
 const DataModal = ({ isOpen, onClose, title, data }: { isOpen: boolean; onClose: () => void; title: string; data: ProcessedRow[] }) => {
+  const [justificationFilter, setJustificationFilter] = useState<'all' | 'empty' | 'filled'>('all');
+
+  useEffect(() => {
+    if (isOpen) {
+      setJustificationFilter('all');
+    }
+  }, [isOpen, title]);
+
   if (!isOpen) return null;
+
+  const unjustifiedCount = data.filter(row => isJustificationEmpty(row.pto_message)).length;
+  const justifiedCount = data.length - unjustifiedCount;
+
+  const displayedData = data.filter(row => {
+    const empty = isJustificationEmpty(row.pto_message);
+    if (justificationFilter === 'empty') return empty;
+    if (justificationFilter === 'filled') return !empty;
+    return true;
+  });
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black bg-opacity-50 p-4 animate-fade-in">
-      <div className="bg-white rounded-lg shadow-xl w-full max-w-4xl max-h-[80vh] flex flex-col">
-        <div className="flex items-center justify-between p-4 border-b border-gray-200">
-          <h3 className="text-lg font-medium text-gray-900">{title}</h3>
-          <button onClick={onClose} className="text-gray-400 hover:text-gray-500 transition-colors">
-            <X className="h-6 w-6" />
-          </button>
+      <div className="bg-white rounded-lg shadow-xl w-full max-w-6xl max-h-[85vh] flex flex-col">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 border-b border-gray-200">
+          <div>
+            <h3 className="text-lg font-medium text-gray-900">{title}</h3>
+            <p className="text-xs text-gray-500 mt-0.5">
+              {data.length} {data.length === 1 ? 'viagem' : 'viagens'} ({justifiedCount} justificadas, {unjustifiedCount} por justificar)
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <div className="inline-flex rounded-md shadow-sm bg-gray-100 p-0.5">
+              <button
+                type="button"
+                onClick={() => setJustificationFilter('all')}
+                className={`px-2.5 py-1 text-xs font-medium rounded transition-colors ${justificationFilter === 'all' ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-600 hover:text-gray-900'}`}
+              >
+                Todas ({data.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setJustificationFilter('empty')}
+                className={`px-2.5 py-1 text-xs font-medium rounded transition-colors ${justificationFilter === 'empty' ? 'bg-white text-amber-700 shadow-sm' : 'text-gray-600 hover:text-gray-900'}`}
+              >
+                Por justificar ({unjustifiedCount})
+              </button>
+              <button
+                type="button"
+                onClick={() => setJustificationFilter('filled')}
+                className={`px-2.5 py-1 text-xs font-medium rounded transition-colors ${justificationFilter === 'filled' ? 'bg-white text-green-700 shadow-sm' : 'text-gray-600 hover:text-gray-900'}`}
+              >
+                Justificadas ({justifiedCount})
+              </button>
+            </div>
+            <button onClick={onClose} className="text-gray-400 hover:text-gray-500 transition-colors ml-2">
+              <X className="h-6 w-6" />
+            </button>
+          </div>
         </div>
         <div className="flex-1 overflow-auto p-4">
           <table className="min-w-full divide-y divide-gray-200">
-            <thead className="bg-gray-50 sticky top-0">
+            <thead className="bg-gray-50 sticky top-0 z-10">
               <tr>
-                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Data</th>
-                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Trip ID</th>
-                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Veículo</th>
-                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Condutor</th>
-                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Hora</th>
+                <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Data</th>
+                <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Trip ID</th>
+                <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Veículo</th>
+                <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Condutor</th>
+                <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Hora</th>
+                <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Justificação (pto_message)</th>
               </tr>
             </thead>
             <tbody className="bg-white divide-y divide-gray-200">
-              {data.map((row, idx) => (
-                <tr key={idx} className={idx % 2 === 0 ? 'bg-white' : 'bg-gray-50'}>
-                  <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900">{formatDate(row.operational_date)}</td>
-                  <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500 font-mono">{row.trip_id}</td>
-                  <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">{row.vehicle_ids}</td>
-                  <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">{row.driver_ids}</td>
-                  <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">{row.start_time_scheduled}</td>
+              {displayedData.length > 0 ? (
+                displayedData.map((row, idx) => {
+                  const emptyMsg = isJustificationEmpty(row.pto_message);
+                  return (
+                    <tr key={idx} className={idx % 2 === 0 ? 'bg-white' : 'bg-gray-50'}>
+                      <td className="px-4 py-3 whitespace-nowrap text-sm text-gray-900">{formatDate(row.operational_date)}</td>
+                      <td className="px-4 py-3 whitespace-nowrap text-sm text-gray-500 font-mono">{row.trip_id}</td>
+                      <td className="px-4 py-3 whitespace-nowrap text-sm text-gray-500">{row.vehicle_ids}</td>
+                      <td className="px-4 py-3 whitespace-nowrap text-sm text-gray-500">{row.driver_ids}</td>
+                      <td className="px-4 py-3 whitespace-nowrap text-sm text-gray-500">{row.start_time_scheduled}</td>
+                      <td className="px-4 py-3 text-sm max-w-sm">
+                        {emptyMsg ? (
+                          <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-amber-100 text-amber-800">
+                            Ainda não justificada
+                          </span>
+                        ) : (
+                          <span className="text-gray-800 break-words">{row.pto_message}</span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })
+              ) : (
+                <tr>
+                  <td colSpan={6} className="px-4 py-8 text-center text-sm text-gray-500">
+                    Nenhuma viagem encontrada com este filtro de justificação.
+                  </td>
                 </tr>
-              ))}
+              )}
             </tbody>
           </table>
         </div>
@@ -186,17 +260,35 @@ export const Dashboard: React.FC<DashboardProps> = ({ data, onReset }) => {
     return data.mainData.filter(row => row.operational_date === selectedDate);
   }, [data.mainData, selectedDate]);
 
-  // 3. Dynamic Top Tables based on filtered data
-  const { dynamicErrorsByCar, dynamicErrorsByDriver } = useMemo(() => {
-    if (selectedDate === 'all') {
+  // 3. Dynamic Top Tables & Justification Breakdown based on filtered data
+  const {
+    dynamicErrorsByCar,
+    dynamicErrorsByDriver,
+    dynamicErrorsByJustification,
+    justificationSummary
+  } = useMemo(() => {
+    const unjustifiedRows = filteredFailures.filter(r => isJustificationEmpty(r.pto_message));
+    const justifiedRowsCount = filteredFailures.length - unjustifiedRows.length;
+    const summary = {
+      unjustifiedCount: unjustifiedRows.length,
+      justifiedCount: justifiedRowsCount,
+      justifiedPercent: filteredFailures.length > 0
+        ? ((justifiedRowsCount / filteredFailures.length) * 100).toFixed(1)
+        : '0.0'
+    };
+
+    if (selectedDate === 'all' && data.errorsByJustification) {
       return { 
         dynamicErrorsByCar: data.errorsByCar, 
-        dynamicErrorsByDriver: data.errorsByDriver 
+        dynamicErrorsByDriver: data.errorsByDriver,
+        dynamicErrorsByJustification: data.errorsByJustification,
+        justificationSummary: summary
       };
     }
 
     const carMap = new Map<string, string[]>();
     const driverMap = new Map<string, string[]>();
+    const justificationMap = new Map<string, string[]>();
 
     filteredFailures.forEach(row => {
       const vid = String(row.vehicle_ids || "").trim();
@@ -210,13 +302,26 @@ export const Dashboard: React.FC<DashboardProps> = ({ data, onReset }) => {
         if (!driverMap.has(did)) driverMap.set(did, []);
         driverMap.get(did)!.push(row["TRIP ID New"]);
       }
+
+      const rawMsg = String(row.pto_message || "").trim();
+      const jKey = (!rawMsg || rawMsg.toLowerCase() === "(vazio)") ? "" : rawMsg;
+      if (!justificationMap.has(jKey)) justificationMap.set(jKey, []);
+      justificationMap.get(jKey)!.push(row["TRIP ID New"]);
     });
 
     const sortFn = (a: any, b: any) => b.count - a.count;
 
     return {
       dynamicErrorsByCar: Array.from(carMap.entries()).map(([id, tripIds]) => ({ id, count: tripIds.length, tripIds })).sort(sortFn),
-      dynamicErrorsByDriver: Array.from(driverMap.entries()).map(([id, tripIds]) => ({ id, count: tripIds.length, tripIds })).sort(sortFn)
+      dynamicErrorsByDriver: Array.from(driverMap.entries()).map(([id, tripIds]) => ({ id, count: tripIds.length, tripIds })).sort(sortFn),
+      dynamicErrorsByJustification: Array.from(justificationMap.entries())
+        .map(([message, tripIds]) => ({ message, isEmpty: message === "", count: tripIds.length, tripIds }))
+        .sort((a, b) => {
+          if (b.count !== a.count) return b.count - a.count;
+          if (a.isEmpty !== b.isEmpty) return a.isEmpty ? -1 : 1;
+          return a.message.localeCompare(b.message);
+        }),
+      justificationSummary: summary
     };
   }, [filteredFailures, data, selectedDate]);
 
@@ -268,12 +373,19 @@ export const Dashboard: React.FC<DashboardProps> = ({ data, onReset }) => {
   };
 
   const handleTableItemClick = (type: 'vehicle' | 'driver', id: string, tripIds: string[]) => {
-      // We need to find the full rows for these tripIds to display in the modal
-      // Since tripIds are unique per day, but here we might have duplicates if 'all' days selected?
-      // Actually TRIP ID New is unique (trip_id + date).
-      
-      const rows = data.mainData.filter(r => tripIds.includes(r["TRIP ID New"]));
+      const rows = filteredFailures.filter(r => tripIds.includes(r["TRIP ID New"]));
       const title = type === 'vehicle' ? `Falhas do Veículo ${id}` : `Falhas do Condutor ${id}`;
+      openModal(title, rows);
+  };
+
+  const handleJustificationItemClick = (message: string, isEmpty: boolean) => {
+      const rows = filteredFailures.filter(r => {
+          if (isEmpty) return isJustificationEmpty(r.pto_message);
+          return String(r.pto_message || '').trim() === message;
+      });
+      const title = isEmpty
+          ? 'Falhas Ainda Não Justificadas (pto_message vazio)'
+          : `Falhas Justificadas: "${message}"`;
       openModal(title, rows);
   };
 
@@ -341,7 +453,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ data, onReset }) => {
       </div>
 
       {/* KPI Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
         <div className="bg-white overflow-hidden shadow rounded-lg border border-gray-100">
           <div className="p-5">
             <div className="flex items-center">
@@ -395,6 +507,31 @@ export const Dashboard: React.FC<DashboardProps> = ({ data, onReset }) => {
                   <dt className="text-sm font-medium text-gray-500 truncate">Taxa de Cumprimento</dt>
                   <dd className="flex items-baseline">
                     <div className="text-2xl font-semibold text-green-600">{kpiData.compliance}%</div>
+                  </dd>
+                </dl>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div
+          onClick={() => handleJustificationItemClick('', true)}
+          className="bg-white overflow-hidden shadow rounded-lg border border-gray-100 hover:border-amber-300 cursor-pointer transition-colors"
+          title="Clique para ver as falhas ainda não justificadas"
+        >
+          <div className="p-5">
+            <div className="flex items-center">
+              <div className="flex-shrink-0">
+                <Clock className="h-6 w-6 text-amber-500" />
+              </div>
+              <div className="ml-5 w-0 flex-1">
+                <dl>
+                  <dt className="text-sm font-medium text-gray-500 truncate">Por Justificar (pto_message)</dt>
+                  <dd className="flex items-baseline">
+                    <div className="text-2xl font-semibold text-amber-600">{justificationSummary.unjustifiedCount.toLocaleString()}</div>
+                    <div className="ml-2 flex items-baseline text-xs font-medium text-gray-500">
+                      {justificationSummary.justifiedCount.toLocaleString()} justificadas ({justificationSummary.justifiedPercent}%)
+                    </div>
                   </dd>
                 </dl>
               </div>
@@ -607,6 +744,91 @@ export const Dashboard: React.FC<DashboardProps> = ({ data, onReset }) => {
               </tbody>
             </table>
           </div>
+        </div>
+      </div>
+
+      {/* Justifications Breakdown Section (pto_message) */}
+      <div className="bg-white shadow rounded-lg overflow-hidden">
+        <div className="px-6 py-5 border-b border-gray-200 bg-gray-50 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h3 className="text-lg font-medium leading-6 text-gray-900 flex items-center">
+              <MessageSquare className="mr-2 h-5 w-5 text-gray-500" />
+              Justificações das Falhas (pto_message)
+            </h3>
+            <p className="text-xs text-gray-500 mt-1">
+              Clique numa linha para consultar as viagens correspondentes e os detalhes da falha.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs font-medium text-green-800 bg-green-100 rounded-full px-3 py-1">
+              {justificationSummary.justifiedCount} Justificadas
+            </span>
+            <span className="text-xs font-medium text-amber-800 bg-amber-100 rounded-full px-3 py-1">
+              {justificationSummary.unjustifiedCount} Ainda não justificadas
+            </span>
+            <button
+              onClick={() => openModal(
+                selectedDate === 'all' ? 'Todas as Falhas' : `Todas as Falhas (${formatDate(selectedDate)})`,
+                filteredFailures
+              )}
+              className="text-xs font-medium text-blue-700 bg-blue-50 hover:bg-blue-100 rounded-md px-3 py-1.5 transition-colors"
+            >
+              Ver todas as viagens
+            </button>
+          </div>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="min-w-full divide-y divide-gray-200">
+            <thead className="bg-gray-50">
+              <tr>
+                <th scope="col" className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Motivo / Justificação (pto_message)</th>
+                <th scope="col" className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Estado</th>
+                <th scope="col" className="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">Viagens</th>
+                <th scope="col" className="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">% das Falhas</th>
+              </tr>
+            </thead>
+            <tbody className="bg-white divide-y divide-gray-200">
+              {dynamicErrorsByJustification.length > 0 ? (
+                dynamicErrorsByJustification.map((item, idx) => {
+                  const pct = filteredFailures.length > 0
+                    ? ((item.count / filteredFailures.length) * 100).toFixed(1)
+                    : '0.0';
+                  return (
+                    <tr
+                      key={item.isEmpty ? '__empty__' : item.message}
+                      className={`${idx % 2 === 0 ? 'bg-white' : 'bg-gray-50'} hover:bg-blue-50 cursor-pointer transition-colors`}
+                      onClick={() => handleJustificationItemClick(item.message, item.isEmpty)}
+                    >
+                      <td className="px-6 py-4 text-sm font-medium text-gray-900">
+                        {item.isEmpty ? (
+                          <span className="italic text-amber-700">Ainda não justificada (vazio)</span>
+                        ) : (
+                          <span className="break-words">{item.message}</span>
+                        )}
+                      </td>
+                      <td className="px-6 py-4 whitespace-nowrap text-sm">
+                        {item.isEmpty ? (
+                          <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-amber-100 text-amber-800">
+                            Por justificar
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-green-100 text-green-800">
+                            Justificada
+                          </span>
+                        )}
+                      </td>
+                      <td className="px-6 py-4 whitespace-nowrap text-sm font-semibold text-gray-700 text-right">{item.count}</td>
+                      <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500 text-right">{pct}%</td>
+                    </tr>
+                  );
+                })
+              ) : (
+                <tr>
+                  <td colSpan={4} className="px-6 py-4 text-center text-sm text-gray-500">Nenhuma falha registada neste período.</td>
+                </tr>
+              )}
+            </tbody>
+          </table>
         </div>
       </div>
     </div>

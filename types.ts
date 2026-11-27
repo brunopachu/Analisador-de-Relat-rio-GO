@@ -41,18 +41,26 @@ export interface ErrorCount {
   tripIds: string[];
 }
 
+export interface JustificationCount {
+  message: string;
+  isEmpty: boolean;
+  count: number;
+  tripIds: string[];
+}
+
 export interface DaySummary {
   date: string;
   pass: number;
   fail: number;
   total: number;
   percentPass: number;
-  percentPassFormatted: string;
+  percentPassFormatted?: string;
 }
 
 export interface ProcessedData {
   mainData: ProcessedRow[];
   errorsByCar: ErrorCount[];
   errorsByDriver: ErrorCount[];
+  errorsByJustification: JustificationCount[];
   summaryByDay: DaySummary[];
 }

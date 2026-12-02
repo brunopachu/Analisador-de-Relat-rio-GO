@@ -17,6 +17,18 @@ const extractPtoMessage = (row: RawRow): string => {
   return trimmed;
 };
 
+export const extractVehicleIdsFromJustification = (ptoMessage?: string): string[] => {
+  const text = String(ptoMessage ?? "").trim();
+  if (!text || text.toLowerCase() === "(vazio)") {
+    return [];
+  }
+  const matches = text.match(/(?<!\d)\d{5}(?!\d)/g);
+  if (!matches) {
+    return [];
+  }
+  return Array.from(new Set(matches));
+};
+
 /**
  * Core logic to transform raw JSON data into the Dashboard structure.
  * This is separated from the file parsing to support multiple parsers (XLSX and CSV).
@@ -111,17 +123,30 @@ const analyzeRawData = (jsonData: RawRow[], tripMap: Map<string, {fleetNumber: s
     return a.start_time_scheduled.localeCompare(b.start_time_scheduled);
   });
 
-  // 4. Errors by Car
+  // 4. Errors by Car (includes 5-digit vehicle IDs extracted from pto_message)
   const carCountMap = new Map<string, string[]>();
   mainData.forEach(row => {
+      const rowVehicleIds = new Set<string>();
       const vid = String(row.vehicle_ids || "").trim();
       // Skip empty or placeholder values
       if (vid && vid !== "(vazio)") {
-          if (!carCountMap.has(vid)) {
-            carCountMap.set(vid, []);
-          }
-          carCountMap.get(vid)!.push(row["TRIP ID New"]);
+          rowVehicleIds.add(vid);
       }
+
+      const justificationVids = extractVehicleIdsFromJustification(row.pto_message);
+      justificationVids.forEach(jVid => {
+          const alreadyRepresented = vid && vid !== "(vazio)" && vid.split(/[|,;\s]+/).includes(jVid);
+          if (!alreadyRepresented) {
+              rowVehicleIds.add(jVid);
+          }
+      });
+
+      rowVehicleIds.forEach(vehicleId => {
+          if (!carCountMap.has(vehicleId)) {
+              carCountMap.set(vehicleId, []);
+          }
+          carCountMap.get(vehicleId)!.push(row["TRIP ID New"]);
+      });
   });
   const errorsByCar: ErrorCount[] = Array.from(carCountMap.entries())
       .map(([id, tripIds]) => ({ id, count: tripIds.length, tripIds }))

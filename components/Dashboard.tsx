@@ -5,7 +5,7 @@ import {
   LineChart, Line, BarChart, Bar, ReferenceLine
 } from 'recharts';
 import { AlertCircle, CheckCircle, FileText, Download, Bus, User, Calendar, Filter, X, RefreshCw, MessageSquare, Clock } from 'lucide-react';
-import { downloadExcel } from '../utils/excelProcessor';
+import { downloadExcel, extractVehicleIdsFromJustification } from '../utils/excelProcessor';
 
 const isJustificationEmpty = (msg?: string) => {
   const trimmed = String(msg || '').trim();
@@ -291,11 +291,24 @@ export const Dashboard: React.FC<DashboardProps> = ({ data, onReset }) => {
     const justificationMap = new Map<string, string[]>();
 
     filteredFailures.forEach(row => {
+      const rowVehicleIds = new Set<string>();
       const vid = String(row.vehicle_ids || "").trim();
       if (vid && vid !== "(vazio)") {
-         if (!carMap.has(vid)) carMap.set(vid, []);
-         carMap.get(vid)!.push(row["TRIP ID New"]);
+         rowVehicleIds.add(vid);
       }
+
+      const justificationVids = extractVehicleIdsFromJustification(row.pto_message);
+      justificationVids.forEach(jVid => {
+         const alreadyRepresented = vid && vid !== "(vazio)" && vid.split(/[|,;\s]+/).includes(jVid);
+         if (!alreadyRepresented) {
+           rowVehicleIds.add(jVid);
+         }
+      });
+
+      rowVehicleIds.forEach(vehicleId => {
+         if (!carMap.has(vehicleId)) carMap.set(vehicleId, []);
+         carMap.get(vehicleId)!.push(row["TRIP ID New"]);
+      });
 
       const did = String(row.driver_ids || "").trim();
       if (did && did !== "(vazio)") {
